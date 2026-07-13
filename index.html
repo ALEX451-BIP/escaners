@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Escanner de Contactos</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',Tahoma,sans-serif;background:#0f0f1a;color:#e0e0e0;min-height:100vh}
+
+.header{text-align:center;padding:20px 15px;background:linear-gradient(135deg,#1a1a2e,#16213e);border-bottom:2px solid #0f3460}
+.header h1{font-size:1.8rem;color:#4fc3f7;margin-bottom:5px;letter-spacing:1px}
+.header p{color:#90a4ae;font-size:.9rem}
+
+.container{max-width:1100px;margin:0 auto;padding:15px}
+
+.status-bar{text-align:center;padding:14px;background:#1a1a2e;border-radius:10px;border:1px solid #233;margin-bottom:15px;min-height:48px}
+.status-bar .text{font-size:1rem;color:#4fc3f7;font-weight:600}
+.status-bar .sub{font-size:.82rem;color:#78909c;margin-top:4px}
+.progress-container{width:100%;max-width:420px;margin:10px auto 0;display:none}
+.progress-bar{width:100%;height:8px;background:#233;border-radius:4px;overflow:hidden}
+.progress-fill{height:100%;background:linear-gradient(90deg,#1565c0,#4fc3f7);border-radius:4px;transition:width .3s;width:0%}
+.progress-text{text-align:center;font-size:.78rem;color:#78909c;margin-top:4px}
+
+.camera-section{display:flex;flex-direction:column;align-items:center;gap:15px;padding:20px;background:#1a1a2e;border-radius:12px;margin-bottom:15px;border:1px solid #233}
+
+.camera-box{position:relative;width:640px;max-width:100%;aspect-ratio:4/3;background:#111;border-radius:10px;overflow:hidden;border:2px solid #333}
+.camera-box video{width:100%;height:100%;object-fit:cover;display:block}
+.camera-box canvas{width:100%;height:100%;object-fit:cover;display:none;border-radius:8px}
+.camera-box .placeholder{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#555;font-size:1.1rem;flex-direction:column;gap:8px}
+.camera-box .placeholder svg{width:64px;height:64px;fill:#333}
+.camera-box.has-image .placeholder{display:none}
+.camera-box.has-image video{display:none}
+.camera-box.has-image canvas{display:block}
+
+.drop-zone{border:2px dashed #333;border-radius:10px;padding:30px;text-align:center;color:#607d8b;transition:all .2s;cursor:pointer;margin-top:5px}
+.drop-zone:hover,.drop-zone.dragover{border-color:#4fc3f7;background:rgba(79,195,247,.05);color:#4fc3f7}
+.drop-zone p{font-size:.95rem}
+.drop-zone .hint{font-size:.78rem;color:#555;margin-top:4px}
+#fileInput{display:none}
+
+.btn-row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+button{padding:10px 20px;border:none;border-radius:8px;font-size:.95rem;font-weight:600;cursor:pointer;transition:all .2s;display:inline-flex;align-items:center;gap:6px}
+button:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 4px 15px rgba(0,0,0,.3)}
+button:active:not(:disabled){transform:translateY(0)}
+button:disabled{opacity:.35;cursor:not-allowed;transform:none}
+.btn-primary{background:linear-gradient(135deg,#1565c0,#1976d2);color:#fff}
+.btn-success{background:linear-gradient(135deg,#2e7d32,#43a047);color:#fff}
+.btn-danger{background:linear-gradient(135deg,#c62828,#e53935);color:#fff}
+.btn-secondary{background:linear-gradient(135deg,#455a64,#607d8b);color:#fff}
+.btn-warning{background:linear-gradient(135deg,#e65100,#f57c00);color:#fff}
+.btn-sm{padding:6px 14px;font-size:.85rem}
+
+.results-section{background:#1a1a2e;border-radius:12px;padding:20px;border:1px solid #233}
+.results-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px;flex-wrap:wrap;gap:10px}
+.results-header h2{color:#4fc3f7;font-size:1.3rem}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:500px}
+thead th{background:#16213e;padding:12px 10px;text-align:left;font-size:.95rem;color:#4fc3f7;border-bottom:2px solid #0f3460;white-space:nowrap}
+tbody tr{border-bottom:1px solid #233;transition:background .15s}
+tbody tr:hover{background:rgba(79,195,247,.04)}
+tbody tr.new-row{animation:fadeHighlight 1.5s ease}
+@keyframes fadeHighlight{0%{background:rgba(79,195,247,.15)}100%{background:transparent}}
+tbody td{padding:8px 10px}
+tbody td input{background:transparent;border:1px solid transparent;color:#e0e0e0;padding:7px 8px;border-radius:5px;width:100%;font-size:.95rem;transition:all .2s}
+tbody td input:focus{border-color:#4fc3f7;outline:none;background:#16213e}
+td.num{text-align:center;color:#78909c;font-size:.85rem;width:40px}
+.del-btn{background:transparent;color:#c62828;border:1px solid #c62828;border-radius:50%;width:28px;height:28px;font-size:.9rem;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .15s;padding:0}
+.del-btn:hover{background:#c62828;color:#fff}
+.empty-msg{text-align:center;padding:35px;color:#607d8b;font-size:1rem}
+
+.raw-text-section{margin-top:15px;background:#1a1a2e;border-radius:12px;padding:20px;border:1px solid #233;display:none}
+.raw-text-section h3{color:#4fc3f7;font-size:1.1rem;margin-bottom:10px}
+.raw-text-section pre{background:#111;padding:12px;border-radius:8px;font-size:.82rem;color:#a5d6a7;white-space:pre-wrap;word-break:break-all;max-height:250px;overflow-y:auto;border:1px solid #233}
+.toggle-raw{color:#607d8b;cursor:pointer;font-size:.85rem;text-decoration:underline;margin-top:10px;display:inline-block}
+.toggle-raw:hover{color:#4fc3f7}
+
+footer{text-align:center;padding:20px;color:#444;font-size:.78rem}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Escanner de Contactos</h1>
+  <p>Formato: nombre (ej. Kiosco) seguido de telefono al final de la linea</p>
+</div>
+
+<div class="container">
+
+  <div class="status-bar">
+    <div class="text" id="statusText">Listo</div>
+    <div class="sub" id="subText">Inicie la camara o arrastre/cargue una imagen</div>
+    <div class="progress-container" id="progressContainer">
+      <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="progress-text" id="progressText"></div>
+    </div>
+  </div>
+
+  <div class="camera-section">
+    <div class="camera-box" id="cameraBox">
+      <video id="video" autoplay playsinline muted></video>
+      <canvas id="captureCanvas"></canvas>
+      <div class="placeholder" id="placeholder">
+        <svg viewBox="0 0 24 24"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path d="M9 2 7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9Zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5Z"/></svg>
+        <span>Sin imagen</span>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn-primary" id="btnStart" onclick="startCamera()">Iniciar Camara</button>
+      <button class="btn-success" id="btnCapture" onclick="captureImage()" disabled>Capturar</button>
+      <button class="btn-danger" id="btnStop" onclick="stopCamera()" disabled>Detener</button>
+      <button class="btn-secondary" id="btnNewImage" onclick="document.getElementById('fileInput').click()" style="display:none">Nueva Imagen</button>
+      <button class="btn-warning" id="btnRetake" onclick="retake()" style="display:none">Volver a Capturar</button>
+    </div>
+
+    <div class="drop-zone" id="dropZone">
+      <p>Arrastra una imagen aqui o haz clic para seleccionar</p>
+      <div class="hint">JPG, PNG, BMP, WEBP</div>
+      <input type="file" id="fileInput" accept="image/*" onchange="loadImage(event)">
+    </div>
+  </div>
+
+  <div class="results-section">
+    <div class="results-header">
+      <h2>Contactos Detectados (<span id="contactCount">0</span>)</h2>
+      <div class="btn-row">
+        <button class="btn-primary btn-sm" onclick="addContactRow()">+ Agregar</button>
+        <button class="btn-danger btn-sm" onclick="clearAll()">Limpiar</button>
+        <button class="btn-success btn-sm" onclick="saveCSV()">CSV</button>
+        <button class="btn-secondary btn-sm" onclick="saveVCF()">vCard</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>#</th><th>Nombre</th><th>Telefono</th><th></th></tr></thead>
+        <tbody id="contactsBody"></tbody>
+      </table>
+    </div>
+    <div class="empty-msg" id="emptyMsg">No hay contactos todavia</div>
+  </div>
+
+  <span class="toggle-raw" id="toggleRaw" onclick="toggleRawText()" style="display:none">Ver texto extraido</span>
+  <div class="raw-text-section" id="rawSection">
+    <h3>Texto extraido por OCR</h3>
+    <pre id="rawText"></pre>
+  </div>
+
+</div>
+
+<footer>Escanner de Contactos &mdash; Tesseract.js OCR</footer>
+
+<script>
+let stream = null;
+let capturedImageData = null;
+let rawOcrText = '';
+
+function setStatus(msg, sub, showProgress, pct) {
+  document.getElementById('statusText').textContent = msg;
+  document.getElementById('subText').textContent = sub || '';
+  const pc = document.getElementById('progressContainer');
+  pc.style.display = showProgress ? 'block' : 'none';
+  if (showProgress) {
+    document.getElementById('progressFill').style.width = pct + '%';
+    document.getElementById('progressText').textContent = pct + '%';
+  }
+}
+
+function showCapture(imageData, w, h) {
+  const box = document.getElementById('cameraBox');
+  const canvas = document.getElementById('captureCanvas');
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext('2d').drawImage(imageData, 0, 0, w, h);
+  box.classList.add('has-image');
+  document.getElementById('btnNewImage').style.display = '';
+  document.getElementById('btnRetake').style.display = '';
+  document.getElementById('btnStart').style.display = 'none';
+  document.getElementById('btnCapture').style.display = 'none';
+  document.getElementById('btnStop').style.display = 'none';
+  document.getElementById('dropZone').style.display = 'none';
+}
+
+function retake() {
+  const box = document.getElementById('cameraBox');
+  box.classList.remove('has-image');
+  document.getElementById('captureCanvas').getContext('2d').clearRect(0, 0, 9999, 9999);
+  document.getElementById('btnNewImage').style.display = 'none';
+  document.getElementById('btnRetake').style.display = 'none';
+  document.getElementById('btnStart').style.display = '';
+  document.getElementById('dropZone').style.display = '';
+  capturedImageData = null;
+  setStatus('Listo', 'Inicie la camara o arrastre/cargue una imagen');
+}
+
+async function startCamera() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }
+    });
+    const v = document.getElementById('video');
+    v.srcObject = stream;
+    await v.play();
+    document.getElementById('btnStart').disabled = true;
+    document.getElementById('btnCapture').disabled = false;
+    document.getElementById('btnStop').disabled = false;
+    setStatus('Camara activa', 'Apunte a la hoja y presione Capturar');
+  } catch (e) {
+    setStatus('Error camara', e.message);
+    alert('No se pudo abrir la camara.\n' + e.message);
+  }
+}
+
+function stopCamera() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  document.getElementById('video').srcObject = null;
+  document.getElementById('btnStart').disabled = false;
+  document.getElementById('btnCapture').disabled = true;
+  document.getElementById('btnStop').disabled = true;
+}
+
+function captureImage() {
+  const v = document.getElementById('video');
+  const c = document.createElement('canvas');
+  c.width = v.videoWidth;
+  c.height = v.videoHeight;
+  c.getContext('2d').drawImage(v, 0, 0);
+  capturedImageData = c.toDataURL('image/png');
+  stopCamera();
+  showCapture(c, v.videoWidth, v.videoHeight);
+  setStatus('Imagen capturada', 'Procesando OCR automaticamente...');
+  setTimeout(() => processOCR(), 200);
+}
+
+function loadImage(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    capturedImageData = ev.target.result;
+    stopCamera();
+    const img = new Image();
+    img.onload = () => {
+      showCapture(img, img.naturalWidth, img.naturalHeight);
+      setStatus('Imagen cargada', 'Procesando OCR automaticamente...');
+      setTimeout(() => processOCR(), 200);
+    };
+    img.src = capturedImageData;
+  };
+  reader.readAsDataURL(file);
+  e.target.value = '';
+}
+
+async function processOCR() {
+  if (!capturedImageData) return;
+  setStatus('Procesando OCR...', 'Descargando modelo de lenguaje...', true, 0);
+  document.getElementById('btnCapture').disabled = true;
+
+  try {
+    const result = await Tesseract.recognize(capturedImageData, 'spa+eng', {
+      logger: m => {
+        if (m.status === 'recognizing text') {
+          const pct = Math.round(m.progress * 100);
+          setStatus('Procesando OCR...', 'Reconociendo texto...', true, pct);
+        } else {
+          setStatus('Procesando OCR...', m.status, true, 5);
+        }
+      }
+    });
+
+    rawOcrText = result.data.text;
+    document.getElementById('rawText').textContent = rawOcrText || '(vacio)';
+    document.getElementById('toggleRaw').style.display = rawOcrText.trim() ? '' : 'none';
+
+    if (!rawOcrText.trim()) {
+      setStatus('Sin texto detectado', 'Intento con mejor iluminacion o enfoque');
+      return;
+    }
+
+    const contacts = parseContacts(rawOcrText);
+    contacts.forEach(c => addContactRow(c.name, c.phone, true));
+    setStatus(
+      contacts.length > 0 ? contacts.length + ' contactos encontrados' : 'OCR completado',
+      contacts.length === 0 ? 'No se detectaron contactos. Ver texto extraido abajo.' : 'Revise y guarde los contactos'
+    );
+  } catch (e) {
+    setStatus('Error OCR', e.message);
+  }
+}
+
+function parseContacts(text) {
+  const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+  const contacts = [];
+
+  for (const line of lines) {
+    const phoneMatch = line.match(/([\d\+\-\(\)\s]{7,25})$/);
+    if (phoneMatch) {
+      const phone = phoneMatch[1].replace(/[^\d\+]/g, '').trim();
+      if (phone.length < 7) continue;
+      let name = line.substring(0, line.length - phoneMatch[0].length).trim();
+      name = name.replace(/[:;\-\.]+$/, '').trim();
+      contacts.push({ name: name || 'Sin nombre', phone });
+      continue;
+    }
+
+    const phoneOnly = line.match(/^[\d\+\-\(\)\s]{7,25}$/);
+    if (phoneOnly) {
+      const phone = line.replace(/[^\d\+]/g, '').trim();
+      if (phone.length >= 7) {
+        contacts.push({ name: 'Sin nombre', phone });
+      }
+    }
+  }
+  return contacts;
+}
+
+let rowNum = 0;
+function addContactRow(name, phone, highlight) {
+  name = name || '';
+  phone = phone || '';
+  rowNum++;
+  const tbody = document.getElementById('contactsBody');
+  const tr = document.createElement('tr');
+  if (highlight) tr.className = 'new-row';
+  tr.innerHTML =
+    '<td class="num">' + rowNum + '</td>' +
+    '<td><input type="text" value="' + escHtml(name) + '" placeholder="Nombre (ej. Kiosco...)"></td>' +
+    '<td><input type="text" value="' + escHtml(phone) + '" placeholder="Telefono" inputmode="numeric"></td>' +
+    '<td><button class="del-btn" onclick="deleteRow(this)" title="Eliminar">X</button></td>';
+  tbody.appendChild(tr);
+  updateCount();
+}
+
+function deleteRow(btn) {
+  btn.closest('tr').remove();
+  renumber();
+  updateCount();
+}
+
+function renumber() {
+  const rows = document.getElementById('contactsBody').querySelectorAll('tr');
+  rows.forEach((tr, i) => { tr.querySelector('.num').textContent = i + 1; });
+  rowNum = rows.length;
+}
+
+function escHtml(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+function updateCount() {
+  const n = document.getElementById('contactsBody').querySelectorAll('tr').length;
+  document.getElementById('contactCount').textContent = n;
+  document.getElementById('emptyMsg').style.display = n === 0 ? 'block' : 'none';
+}
+
+function clearAll() {
+  document.getElementById('contactsBody').innerHTML = '';
+  rowNum = 0;
+  updateCount();
+}
+
+function getContacts() {
+  const contacts = [];
+  document.getElementById('contactsBody').querySelectorAll('tr').forEach(tr => {
+    const vals = tr.querySelectorAll('input');
+    const nombre = vals[0].value.trim();
+    const telefono = vals[1].value.trim();
+    if (nombre || telefono) contacts.push({ nombre, telefono });
+  });
+  return contacts;
+}
+
+function saveCSV() {
+  const contacts = getContacts();
+  if (!contacts.length) return alert('No hay contactos para guardar.');
+  let csv = '\uFEFFNombre,Telefono\n';
+  contacts.forEach(c => {
+    csv += '"' + c.nombre.replace(/"/g, '""') + '","' + c.telefono.replace(/"/g, '""') + '"\n';
+  });
+  download(csv, 'contactos.csv', 'text/csv;charset=utf-8');
+  setStatus('Guardado', contacts.length + ' contactos guardados como CSV');
+}
+
+function saveVCF() {
+  const contacts = getContacts();
+  if (!contacts.length) return alert('No hay contactos para guardar.');
+  let vcf = '';
+  contacts.forEach(c => {
+    vcf += 'BEGIN:VCARD\nVERSION:3.0\nFN:' + c.nombre + '\nTEL;TYPE=CELL:' + c.telefono + '\nEND:VCARD\n';
+  });
+  download(vcf, 'contactos.vcf', 'text/vcard');
+  setStatus('Guardado', contacts.length + ' contactos guardados como vCard');
+}
+
+function download(content, filename, type) {
+  const blob = new Blob([content], { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function toggleRawText() {
+  const s = document.getElementById('rawSection');
+  s.style.display = s.style.display === 'none' ? '' : 'none';
+}
+
+// Drag and drop
+const dropZone = document.getElementById('dropZone');
+dropZone.addEventListener('click', () => document.getElementById('fileInput').click());
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('image/')) {
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    document.getElementById('fileInput').files = dt.files;
+    loadImage({ target: { files: [file] } });
+  }
+});
+
+updateCount();
+</script>
+</body>
+</html>
